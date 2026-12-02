@@ -7,6 +7,7 @@ import time
 from collections import deque
 from datetime import datetime, timedelta, timezone
 from math import ceil
+from typing import Optional
 from fastapi import APIRouter, HTTPException, Depends, Request
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 import jwt
@@ -126,6 +127,8 @@ class UsuarioResponse(BaseModel):
     correo: str
     rol_id: int
     rol_nombre: str
+    suspendido: bool = False
+    comunidad: Optional[str] = None
 
 
 class LoginResponse(BaseModel):
@@ -215,6 +218,7 @@ async def get_usuario_actual(
                     u.id_usuario,
                     u.cuenta_activada,
                     u.version_sesion,
+                    u.suspendido,
                     r.nombre AS rol_nombre
                 FROM USUARIO u
                 INNER JOIN ROL r
@@ -231,6 +235,12 @@ async def get_usuario_actual(
 
     if (not usuario or not usuario["cuenta_activada"] or usuario["version_sesion"] != version_token):
         raise HTTPException(status_code=401, detail=("Tu sesión ya no es válida. Vuelve a iniciar sesión."))
+
+    if usuario["suspendido"]:
+        raise HTTPException(
+            status_code=403,
+            detail="Tu cuenta se encuentra suspendida temporalmente por gastos comunes pendientes. Por favor comunícate con la administración de tu comunidad."
+        )
 
     return UsuarioToken(id_usuario=usuario["id_usuario"], rol=usuario["rol_nombre"])
 
@@ -282,6 +292,9 @@ async def login(body: LoginRequest, request: Request):
                     u.password,
                     u.cuenta_activada,
                     u.version_sesion,
+                    u.suspendido,
+                    u.motivo_suspension,
+                    u.comunidad,
                     u.rol AS rol_id,
                     r.nombre AS rol_nombre
                 FROM USUARIO u
@@ -331,6 +344,30 @@ async def login(body: LoginRequest, request: Request):
 
             _limitador_cuenta.reiniciar(clave_cuenta)
 
+            # Verificar si la cuenta está suspendida por gastos comunes pendientes
+            if user.get("suspendido"):
+                try:
+                    await conexion.execute(
+                        """
+                        INSERT INTO log_auditoria
+                        (usuario_id, accion, detalle)
+                        VALUES (
+                            $1,
+                            'LOGIN_DENEGADO_SUSPENSION',
+                            $2
+                        );
+                        """,
+                        user["id_usuario"],
+                        f"Intento de inicio de sesión con cuenta suspendida por gastos comunes desde IP {ip}"
+                    )
+                except Exception:
+                    logger.exception("Error registrando auditoria de login suspendido")
+
+                raise HTTPException(
+                    status_code=403,
+                    detail="Tu cuenta se encuentra suspendida temporalmente por gastos comunes pendientes de tu edificio o condominio. Comunícate con la administración para regularizar tu situación."
+                )
+
             # Compatibilidad con contraseñas antiguas.
             if not es_hash_valido(user["password"]):
                 try:
@@ -371,7 +408,9 @@ async def login(body: LoginRequest, request: Request):
                     apellido=user["apellido"],
                     correo=user["correo"],
                     rol_id=user["rol_id"],
-                    rol_nombre=user["rol_nombre"]
+                    rol_nombre=user["rol_nombre"],
+                    suspendido=bool(user.get("suspendido", False)),
+                    comunidad=user.get("comunidad") or "Edificio Central"
                 )
             )
 

@@ -17,15 +17,23 @@ CREATE TABLE ESTADO_TICKET (
 INSERT INTO ESTADO_TICKET (estado) VALUES ('Pendiente'), ('En Proceso'), ('En Espera'), ('Resuelto'), ('Cerrado');
 
 CREATE TABLE USUARIO (
-    id_usuario       SERIAL PRIMARY KEY,
-    nombre           VARCHAR(100) NOT NULL,
-    apellido         VARCHAR(100) NOT NULL,
-    correo           VARCHAR(150) NOT NULL UNIQUE,
-    password         VARCHAR(255) NOT NULL,
-    ultima_conexion  TIMESTAMP DEFAULT NULL,
-    rol              INT NOT NULL REFERENCES ROL(id_rol),
-    cuenta_activada  BOOLEAN NOT NULL DEFAULT TRUE,
-    version_sesion   INT NOT NULL DEFAULT 0
+    id_usuario              SERIAL PRIMARY KEY,
+    nombre                  VARCHAR(100) NOT NULL,
+    apellido                VARCHAR(100) NOT NULL,
+    correo                  VARCHAR(150) NOT NULL UNIQUE,
+    password                VARCHAR(255) NOT NULL,
+    ultima_conexion         TIMESTAMP DEFAULT NULL,
+    rol                     INT NOT NULL REFERENCES ROL(id_rol),
+    cuenta_activada         BOOLEAN NOT NULL DEFAULT TRUE,
+    version_sesion          INT NOT NULL DEFAULT 0,
+    suspendido              BOOLEAN NOT NULL DEFAULT FALSE,
+    motivo_suspension       TEXT,
+    fecha_suspension        TIMESTAMPTZ,
+    fecha_reactivacion      TIMESTAMPTZ,
+    admin_suspension_id     INT REFERENCES USUARIO(id_usuario),
+    comunidad               VARCHAR(150) NOT NULL DEFAULT 'Edificio Central',
+    departamento            VARCHAR(50),
+    estado_gastos_comunes   VARCHAR(50) NOT NULL DEFAULT 'Al día'
 );
 
 -- Contraseña de las 3 cuentas: Hola1234 (hash PBKDF2, formato salt$hash de security.py)
@@ -123,6 +131,24 @@ CREATE TABLE ticket_mensaje (
     contenido          TEXT NOT NULL,
     fecha              TIMESTAMP NOT NULL DEFAULT NOW()
 );
+
+CREATE TABLE IF NOT EXISTS historial_suspension (
+    id_suspension      SERIAL PRIMARY KEY,
+    usuario_id         INT NOT NULL REFERENCES USUARIO(id_usuario) ON DELETE CASCADE,
+    admin_id           INT NOT NULL REFERENCES USUARIO(id_usuario),
+    accion             VARCHAR(30) NOT NULL, -- 'SUSPENSION' | 'REACTIVACION'
+    motivo             TEXT,
+    fecha              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    email_enviado      BOOLEAN NOT NULL DEFAULT FALSE,
+    email_estado       VARCHAR(50) NOT NULL DEFAULT 'PENDIENTE', -- 'ENVIADO' | 'SIMULADO' | 'ERROR'
+    email_error        TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_historial_suspension_usuario
+ON historial_suspension(usuario_id);
+
+CREATE INDEX IF NOT EXISTS idx_usuario_suspendido
+ON USUARIO(suspendido);
 
 CREATE INDEX IF NOT EXISTS idx_fragmento_embedding
 ON FRAGMENTO USING hnsw (embedding vector_cosine_ops);

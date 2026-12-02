@@ -66,7 +66,8 @@ def obtener_estado_configuracion() -> Dict[str, Any]:
     sender = os.getenv("GMAIL_SENDER", "").strip()
     simulacion_forzada = os.getenv("GMAIL_SIMULACION", "false").lower() in ("true", "1", "yes")
 
-    esta_completo = bool(client_id and client_secret and refresh_token and sender)
+    es_dummy = any("tu-" in val.lower() or "example" in val.lower() for val in [client_id, client_secret, refresh_token])
+    esta_completo = bool(client_id and client_secret and refresh_token and sender and not es_dummy)
     modo_simulacion = simulacion_forzada or (not esta_completo)
 
     return {
@@ -314,3 +315,246 @@ def listar_correos_recientes(max_resultados: int = 5, query: str = "") -> List[D
     except Exception as e:
         logger.warning("No se pudieron listar correos recibidos: %s", e)
         return []
+
+
+def enviar_correo_suspension(
+    destinatario: str,
+    nombre_residente: Optional[str] = None,
+    comunidad: Optional[str] = None,
+    motivo: Optional[str] = None
+) -> Dict[str, Any]:
+    """
+    Envía notificación oficial de suspensión temporal por falta de pago de gastos comunes.
+    Cumple rigurosamente con el asunto y texto oficial solicitado para SupportAI.
+    """
+    asunto = "Notificación de suspensión temporal de cuenta – SupportAI"
+
+    saludo = f"Estimado/a {nombre_residente}:" if nombre_residente and nombre_residente.strip() else "Estimado/a residente:"
+    edificio_ref = comunidad if comunidad and comunidad.strip() else "su edificio o condominio"
+
+    mensaje_plano = (
+        f"{saludo}\n\n"
+        "Le informamos que su cuenta de acceso a SupportAI ha sido suspendida temporalmente "
+        f"debido a que registra pagos pendientes correspondientes a los gastos comunes de {edificio_ref}.\n\n"
+        "Esta medida restringe temporalmente el acceso a nuestra plataforma hasta que se regularice su situación de pago.\n\n"
+        f"Para solucionar esta situación, le recomendamos comunicarse con la administración de {edificio_ref} "
+        "y verificar el estado de sus gastos comunes.\n\n"
+        "Una vez regularizados los pagos correspondientes y confirmada la situación por la administración, "
+        "su cuenta podrá ser habilitada nuevamente.\n\n"
+        "Si considera que esta notificación fue enviada por error o ya realizó el pago correspondiente, "
+        "le solicitamos comunicarse directamente con la administración de su comunidad.\n\n"
+        "Agradecemos su comprensión.\n\n"
+        "Atentamente,\n"
+        "Equipo SupportAI."
+    )
+
+    detalle_motivo_html = ""
+    if motivo and motivo.strip() and motivo.strip().lower() != "gastos comunes pendientes":
+        detalle_motivo_html = f"""
+        <div style="background-color: #f8fafc; border-left: 4px solid #e11d48; padding: 12px 16px; margin: 18px 0; border-radius: 4px;">
+            <p style="margin: 0; font-size: 13px; color: #64748b; font-weight: 600;">Detalle registrado por la administración:</p>
+            <p style="margin: 4px 0 0 0; font-size: 14px; color: #1e293b;">{motivo.strip()}</p>
+        </div>
+        """
+
+    mensaje_html = f"""<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>{asunto}</title>
+</head>
+<body style="margin: 0; padding: 0; background-color: #f1f5f9; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #1e293b; line-height: 1.6;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color: #f1f5f9; padding: 32px 12px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" style="max-width: 600px; background-color: #ffffff; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -2px rgba(0, 0, 0, 0.05); border: 1px solid #e2e8f0;" cellspacing="0" cellpadding="0">
+          
+          <!-- Encabezado con identidad SupportAI -->
+          <tr>
+            <td style="background-color: #0f172a; padding: 28px 32px; text-align: left;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
+                <tr>
+                  <td>
+                    <h1 style="margin: 0; color: #ffffff; font-size: 20px; font-weight: 700; letter-spacing: -0.5px;">SupportAI</h1>
+                    <p style="margin: 4px 0 0 0; color: #94a3b8; font-size: 13px;">Plataforma de Gestión y Asistencia Residencial</p>
+                  </td>
+                  <td align="right">
+                    <span style="display: inline-block; background-color: rgba(225, 29, 72, 0.2); color: #fda4af; border: 1px solid rgba(225, 29, 72, 0.4); padding: 4px 10px; border-radius: 9999px; font-size: 12px; font-weight: 600;">
+                      Suspensión temporal
+                    </span>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Contenido Principal -->
+          <tr>
+            <td style="padding: 32px;">
+              <p style="margin: 0 0 16px 0; font-size: 16px; font-weight: 600; color: #0f172a;">
+                {saludo}
+              </p>
+              
+              <p style="margin: 0 0 16px 0; font-size: 15px; color: #334155;">
+                Le informamos que su cuenta de acceso a <strong>SupportAI</strong> ha sido suspendida temporalmente debido a que registra pagos pendientes correspondientes a los gastos comunes de <strong>{edificio_ref}</strong>.
+              </p>
+
+              <p style="margin: 0 0 16px 0; font-size: 15px; color: #334155;">
+                Esta medida restringe temporalmente el acceso a nuestra plataforma hasta que se regularice su situación de pago.
+              </p>
+
+              {detalle_motivo_html}
+
+              <div style="background-color: #fff1f2; border: 1px solid #fecdd3; border-radius: 8px; padding: 16px; margin: 20px 0;">
+                <p style="margin: 0; font-size: 14px; color: #9f1239; font-weight: 600;">¿Cómo solucionar esta situación?</p>
+                <p style="margin: 6px 0 0 0; font-size: 14px; color: #be123c;">
+                  Le recomendamos comunicarse a la brevedad con la administración de <strong>{edificio_ref}</strong> y verificar el estado de sus gastos comunes.
+                </p>
+              </div>
+
+              <p style="margin: 0 0 16px 0; font-size: 15px; color: #334155;">
+                Una vez regularizados los pagos correspondientes y confirmada la situación por la administración, su cuenta podrá ser habilitada nuevamente.
+              </p>
+
+              <p style="margin: 0 0 24px 0; font-size: 14px; color: #64748b; font-style: italic;">
+                Si considera que esta notificación fue enviada por error o ya realizó el pago correspondiente, le solicitamos comunicarse directamente con la administración de su comunidad.
+              </p>
+
+              <p style="margin: 0 0 4px 0; font-size: 15px; color: #334155;">Agradecemos su comprensión.</p>
+
+              <div style="margin-top: 24px; padding-top: 16px; border-top: 1px solid #e2e8f0;">
+                <p style="margin: 0; font-size: 14px; font-weight: 700; color: #0f172a;">Atentamente,</p>
+                <p style="margin: 2px 0 0 0; font-size: 14px; color: #64748b;">Equipo SupportAI</p>
+              </div>
+            </td>
+          </tr>
+
+          <!-- Pie del correo -->
+          <tr>
+            <td style="background-color: #f8fafc; padding: 18px 32px; border-top: 1px solid #e2e8f0; text-align: center;">
+              <p style="margin: 0; font-size: 12px; color: #94a3b8;">
+                Este es un mensaje automático generado por el sistema SupportAI. Por favor no responda directamente a este correo.
+              </p>
+            </td>
+          </tr>
+
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>
+"""
+
+    return enviar_correo(
+        destinatario=destinatario,
+        asunto=asunto,
+        mensaje=mensaje_plano,
+        mensaje_html=mensaje_html
+    )
+
+
+def enviar_correo_reactivacion(
+    destinatario: str,
+    nombre_residente: Optional[str] = None,
+    comunidad: Optional[str] = None
+) -> Dict[str, Any]:
+    """
+    Envía notificación de reactivación de cuenta una vez regularizada la situación.
+    """
+    asunto = "Cuenta reactivada exitosamente – SupportAI"
+    saludo = f"Estimado/a {nombre_residente}:" if nombre_residente and nombre_residente.strip() else "Estimado/a residente:"
+    edificio_ref = comunidad if comunidad and comunidad.strip() else "su edificio o condominio"
+
+    mensaje_plano = (
+        f"{saludo}\n\n"
+        "Le informamos que su cuenta de acceso a SupportAI ha sido reactivada exitosamente tras la regularización de su estado de gastos comunes.\n\n"
+        f"A partir de este momento puede iniciar sesión nuevamente y acceder con normalidad a todas las funcionalidades y servicios correspondientes a {edificio_ref}.\n\n"
+        "Agradecemos su compromiso y colaboración.\n\n"
+        "Atentamente,\n"
+        "Equipo SupportAI."
+    )
+
+    mensaje_html = f"""<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>{asunto}</title>
+</head>
+<body style="margin: 0; padding: 0; background-color: #f1f5f9; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #1e293b; line-height: 1.6;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color: #f1f5f9; padding: 32px 12px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" style="max-width: 600px; background-color: #ffffff; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -2px rgba(0, 0, 0, 0.05); border: 1px solid #e2e8f0;" cellspacing="0" cellpadding="0">
+          
+          <!-- Encabezado con identidad SupportAI -->
+          <tr>
+            <td style="background-color: #0f172a; padding: 28px 32px; text-align: left;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
+                <tr>
+                  <td>
+                    <h1 style="margin: 0; color: #ffffff; font-size: 20px; font-weight: 700; letter-spacing: -0.5px;">SupportAI</h1>
+                    <p style="margin: 4px 0 0 0; color: #94a3b8; font-size: 13px;">Plataforma de Gestión y Asistencia Residencial</p>
+                  </td>
+                  <td align="right">
+                    <span style="display: inline-block; background-color: rgba(16, 185, 129, 0.2); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.4); padding: 4px 10px; border-radius: 9999px; font-size: 12px; font-weight: 600;">
+                      Cuenta activa
+                    </span>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Contenido Principal -->
+          <tr>
+            <td style="padding: 32px;">
+              <p style="margin: 0 0 16px 0; font-size: 16px; font-weight: 600; color: #0f172a;">
+                {saludo}
+              </p>
+              
+              <p style="margin: 0 0 16px 0; font-size: 15px; color: #334155;">
+                Nos complace informarle que su cuenta de acceso a <strong>SupportAI</strong> ha sido reactivada exitosamente tras la confirmación de la regularización de sus gastos comunes en <strong>{edificio_ref}</strong>.
+              </p>
+
+              <div style="background-color: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; padding: 16px; margin: 20px 0;">
+                <p style="margin: 0; font-size: 14px; color: #166534; font-weight: 600;">Acceso restablecido</p>
+                <p style="margin: 6px 0 0 0; font-size: 14px; color: #15803d;">
+                  Ya puede iniciar sesión normalmente en la plataforma para consultar información, interactuar con el asistente virtual y acceder a todos sus servicios.
+                </p>
+              </div>
+
+              <p style="margin: 0 0 24px 0; font-size: 15px; color: #334155;">
+                Agradecemos su compromiso y colaboración.
+              </p>
+
+              <div style="margin-top: 24px; padding-top: 16px; border-top: 1px solid #e2e8f0;">
+                <p style="margin: 0; font-size: 14px; font-weight: 700; color: #0f172a;">Atentamente,</p>
+                <p style="margin: 2px 0 0 0; font-size: 14px; color: #64748b;">Equipo SupportAI</p>
+              </div>
+            </td>
+          </tr>
+
+          <!-- Pie del correo -->
+          <tr>
+            <td style="background-color: #f8fafc; padding: 18px 32px; border-top: 1px solid #e2e8f0; text-align: center;">
+              <p style="margin: 0; font-size: 12px; color: #94a3b8;">
+                Este es un mensaje automático generado por el sistema SupportAI. Por favor no responda directamente a este correo.
+              </p>
+            </td>
+          </tr>
+
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>
+"""
+
+    return enviar_correo(
+        destinatario=destinatario,
+        asunto=asunto,
+        mensaje=mensaje_plano,
+        mensaje_html=mensaje_html
+    )
